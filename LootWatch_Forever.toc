@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: LootWatch
+## Notes: Zeigt, wer bei Loot-Würfen Need / Greed / Pass gewählt hat.
+## Notes-deDE: Zeigt, wer bei Loot-Würfen Bedarf / Gier / Passen gewählt hat.
+## Author: Marc
+## Version: 1.0.0
+## SavedVariables: LootWatchDB
+
+LootWatch.lua
