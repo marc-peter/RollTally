@@ -36,7 +36,7 @@ local L = {
     showRolls   = T("Wurfzahlen anzeigen", "Show roll numbers"),
     locked      = T("Fenster fixieren", "Lock window"),
     maxEntries  = T("Max. Items im Fenster", "Max items in window"),
-    expire      = T("Abgeschlossene Würfe ausblenden nach", "Hide finished rolls after"),
+    expire      = T("Fertige Würfe ausblenden nach", "Hide finished rolls after"),
     scale       = T("Größe", "Scale"),
     bgAlpha     = T("Hintergrund-Deckkraft", "Background opacity"),
     test        = T("Test", "Test"),
@@ -44,6 +44,11 @@ local L = {
     resetPos    = T("Position zurücksetzen", "Reset position"),
     gearTip     = T("Einstellungen", "Settings"),
     players     = T("%d Spieler", "%d players"),
+    removeHint  = T("Rechtsklick: aus der Liste entfernen", "Right-click: remove from list"),
+    subtitle    = T("Einstellungen für das Loot-Fenster.", "Settings for the loot window."),
+    secDisplay  = T("Anzeige", "Display"),
+    secBehavior = T("Verhalten", "Behavior"),
+    close       = T("Schließen", "Close"),
 }
 
 local myName = UnitName("player")
@@ -214,14 +219,29 @@ local function ForEachGroupMember(fn)
 end
 
 ---------------------------------------------------------------------------
--- Hauptfenster (flaches, modernes Design)
+-- Theme: kühles Schiefergrau mit Arkan-Violett als Akzent
 ---------------------------------------------------------------------------
-local FLAT   = "Interface\\Buttons\\WHITE8x8"
+local FLAT  = "Interface\\Buttons\\WHITE8x8"
+local ROUND = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"   -- weißer Kreis
+local FONT  = "Fonts\\ARIALN.TTF"
+
+local C = {
+    bg     = { 0.060, 0.065, 0.085 },
+    panel  = { 0.095, 0.100, 0.130 },
+    row    = { 0.130, 0.137, 0.175 },
+    border = { 0.180, 0.190, 0.240 },
+    text   = { 0.900, 0.920, 0.960 },
+    muted  = { 0.550, 0.580, 0.660 },
+    accent = { 0.600, 0.530, 1.000 },
+    off    = { 0.220, 0.230, 0.290 },
+}
+local ACCENT_HEX = "ffa494ff"
+local MUTED_HEX  = "ff8a91a8"
+
 local PAD    = 8
-local HEAD_H = 24
+local HEAD_H = 30
 local CARD_W = WIDTH - 2 * PAD
-local PILL_W = 72
-local BG_R, BG_G, BG_B = 0.05, 0.05, 0.07
+local PILL_W = 64
 
 local function HexToRGB(hex)   -- "ffRRGGBB"
     return tonumber(hex:sub(3, 4), 16) / 255,
@@ -229,16 +249,55 @@ local function HexToRGB(hex)   -- "ffRRGGBB"
            tonumber(hex:sub(7, 8), 16) / 255
 end
 
-local function SetFlatBackdrop(f, r, g, b, a, br, bg, bb, ba)
+local function SetFlatBackdrop(f, bg, bgA, border, borderA)
     f:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
-    f:SetBackdropColor(r, g, b, a)
-    f:SetBackdropBorderColor(br, bg, bb, ba)
+    f:SetBackdropColor(bg[1], bg[2], bg[3], bgA)
+    f:SetBackdropBorderColor(border[1], border[2], border[3], borderA)
 end
 
+local function Text(parent, size, color, layer)
+    local fs = parent:CreateFontString(nil, layer or "OVERLAY")
+    fs:SetFont(FONT, size, "")
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 0.75)
+    if color then fs:SetTextColor(color[1], color[2], color[3]) end
+    return fs
+end
+
+local function Tex(parent, layer, color, a)
+    local t = parent:CreateTexture(nil, layer or "ARTWORK")
+    t:SetTexture(FLAT)
+    if color then t:SetVertexColor(color[1], color[2], color[3], a or 1) end
+    return t
+end
+
+-- Quadratischer Knopf mit dünnem Rahmen, Rahmen wird beim Hover violett
+local function BoxButton(parent, w, h, tip)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(w, h)
+    SetFlatBackdrop(b, C.panel, 1, C.border, 1)
+    b:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(C.accent[1], C.accent[2], C.accent[3], 1)
+        if tip then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(tip)
+            GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], 1)
+        GameTooltip:Hide()
+    end)
+    return b
+end
+
+---------------------------------------------------------------------------
+-- Hauptfenster
+---------------------------------------------------------------------------
 local frame = CreateFrame("Frame", "LootWatchFrame", UIParent, "BackdropTemplate")
 frame:SetSize(WIDTH, 60)
 frame:SetPoint("CENTER", UIParent, "CENTER", 300, 100)
-SetFlatBackdrop(frame, BG_R, BG_G, BG_B, DEFAULTS.bgAlpha, 0, 0, 0, 1)
+SetFlatBackdrop(frame, C.bg, DEFAULTS.bgAlpha, C.border, 1)
 frame:SetClampedToScreen(true)
 frame:SetFrameStrata("HIGH")
 frame:SetToplevel(true)
@@ -255,68 +314,45 @@ frame:SetScript("OnDragStop", function(self)
 end)
 frame:Hide()
 
--- Kopfzeile mit goldener Akzentlinie
-local header = frame:CreateTexture(nil, "BORDER")
-header:SetTexture(FLAT)
+-- Kopfzeile: Titel mit Akzent-Unterstrich wie ein aktiver Tab
+local header = Tex(frame, "BORDER", C.panel)
 header:SetPoint("TOPLEFT", 1, -1)
 header:SetPoint("TOPRIGHT", -1, -1)
 header:SetHeight(HEAD_H)
-header:SetVertexColor(1, 1, 1, 0.05)
 
-local accent = frame:CreateTexture(nil, "ARTWORK")
-accent:SetTexture(FLAT)
-accent:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
-accent:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT")
-accent:SetHeight(1)
-accent:SetVertexColor(1, 0.82, 0, 0.5)
+local headerLine = Tex(frame, "ARTWORK", C.border)
+headerLine:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
+headerLine:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT")
+headerLine:SetHeight(1)
 
-local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-title:SetPoint("LEFT", header, "LEFT", PAD, 0)
-title:SetText(L.title:upper())
-title:SetTextColor(1, 0.82, 0)
+local title = Text(frame, 14, C.text)
+title:SetPoint("LEFT", header, "LEFT", PAD + 4, 0)
+title:SetText(L.title)
 
-local function HeaderButton(tip)
-    local b = CreateFrame("Button", nil, frame)
-    b:SetSize(18, 18)
-    b.bg = b:CreateTexture(nil, "BACKGROUND")
-    b.bg:SetTexture(FLAT)
-    b.bg:SetAllPoints()
-    b.bg:SetVertexColor(1, 1, 1, 0)
-    b:SetScript("OnEnter", function(self)
-        self.bg:SetVertexColor(1, 1, 1, 0.12)
-        if tip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(tip)
-            GameTooltip:Show()
-        end
-    end)
-    b:SetScript("OnLeave", function(self)
-        self.bg:SetVertexColor(1, 1, 1, 0)
-        GameTooltip:Hide()
-    end)
-    return b
-end
+local underline = Tex(frame, "OVERLAY", C.accent)
+underline:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", PAD + 4, 0)
+underline:SetSize(math.max(title:GetStringWidth(), 50), 2)
 
-local close = HeaderButton()
-close:SetPoint("RIGHT", header, "RIGHT", -3, 0)
-local closeText = close:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+local close = BoxButton(frame, 20, 20)
+close:SetPoint("RIGHT", header, "RIGHT", -6, 0)
+local closeText = Text(close, 13, C.muted)
 closeText:SetPoint("CENTER", 0, 1)
 closeText:SetText("x")
-closeText:SetTextColor(0.7, 0.7, 0.7)
 close:SetScript("OnClick", function() frame:Hide() end)
 
-local gear = HeaderButton(L.gearTip)
-gear:SetPoint("RIGHT", close, "LEFT", -2, 0)
+local gear = BoxButton(frame, 20, 20, L.gearTip)
+gear:SetPoint("RIGHT", close, "LEFT", -4, 0)
 local gearTex = gear:CreateTexture(nil, "ARTWORK")
 gearTex:SetPoint("CENTER")
-gearTex:SetSize(13, 13)
+gearTex:SetSize(12, 12)
 gearTex:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
 gearTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 gearTex:SetDesaturated(true)
+gearTex:SetVertexColor(C.muted[1] + 0.2, C.muted[2] + 0.2, C.muted[3] + 0.2)
 -- OnClick wird unten gesetzt, sobald das Einstellungsfenster existiert.
 
-local emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-emptyText:SetPoint("TOPLEFT", PAD + 2, -(HEAD_H + 1 + PAD + 2))
+local emptyText = Text(frame, 12, C.muted)
+emptyText:SetPoint("TOPLEFT", PAD + 4, -(HEAD_H + 1 + PAD + 4))
 emptyText:SetText(L.empty)
 
 local GetIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
@@ -333,37 +369,55 @@ end
 
 -- Eine Karte pro Item
 local cards = {}
+local RemoveEntry   -- wird unten nach Refresh gesetzt
+
+local function ForwardDrag(f)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function() frame:GetScript("OnDragStart")(frame) end)
+    f:SetScript("OnDragStop", function() frame:GetScript("OnDragStop")(frame) end)
+end
+
 local function GetCard(i)
     if cards[i] then return cards[i] end
     local c = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     c:SetWidth(CARD_W)
-    SetFlatBackdrop(c, 1, 1, 1, 0.04, 1, 1, 1, 0.07)
+    SetFlatBackdrop(c, C.panel, 0.95, C.border, 1)
 
-    c.stripe = c:CreateTexture(nil, "ARTWORK")
-    c.stripe:SetTexture(FLAT)
+    -- Rechtsklick irgendwo auf die Karte entfernt das Item aus der Liste
+    c:EnableMouse(true)
+    c:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" and c.entry then RemoveEntry(c.entry) end
+    end)
+    ForwardDrag(c)
+
+    c.stripe = Tex(c, "ARTWORK")
     c.stripe:SetPoint("TOPLEFT", 1, -1)
     c.stripe:SetPoint("BOTTOMLEFT", 1, 1)
     c.stripe:SetWidth(2)
 
-    c.iconBorder = c:CreateTexture(nil, "ARTWORK")
-    c.iconBorder:SetTexture(FLAT)
+    c.iconBorder = Tex(c, "ARTWORK")
     c.iconBorder:SetSize(26, 26)
-    c.iconBorder:SetPoint("TOPLEFT", 9, -6)
+    c.iconBorder:SetPoint("TOPLEFT", 10, -6)
 
     c.icon = c:CreateTexture(nil, "OVERLAY")
     c.icon:SetSize(24, 24)
     c.icon:SetPoint("CENTER", c.iconBorder)
     c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    c.counter = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    c.counter:SetPoint("RIGHT", c, "TOPRIGHT", -8, -19)
+    c.counter = Text(c, 12, C.muted)
+    c.counter:SetPoint("RIGHT", c, "TOPRIGHT", -10, -19)
     c.counter:SetJustifyH("RIGHT")
 
-    c.name = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    c.name:SetPoint("LEFT", c.iconBorder, "RIGHT", 7, 0)
+    c.name = Text(c, 14)
+    c.name:SetPoint("LEFT", c.iconBorder, "RIGHT", 8, 0)
     c.name:SetPoint("RIGHT", c.counter, "LEFT", -6, 0)
     c.name:SetJustifyH("LEFT")
     c.name:SetWordWrap(false)
+
+    c.sep = Tex(c, "ARTWORK", C.border)
+    c.sep:SetHeight(1)
+    c.sep:SetPoint("TOPLEFT", 3, -38)
+    c.sep:SetPoint("TOPRIGHT", -1, -38)
 
     c.lines = {}
 
@@ -376,33 +430,37 @@ local function GetCard(i)
         if c.link then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetHyperlink(c.link)
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.removeHint, C.muted[1], C.muted[2], C.muted[3])
             GameTooltip:Show()
         end
     end)
     c.hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    c.hit:SetScript("OnClick", function()
-        if c.link then HandleModifiedItemClick(c.link) end   -- Shift = in Chat verlinken
+    c.hit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    c.hit:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+            if c.entry then RemoveEntry(c.entry) end
+        elseif c.link then
+            HandleModifiedItemClick(c.link)   -- Shift = in Chat verlinken
+        end
     end)
-    c.hit:RegisterForDrag("LeftButton")
-    c.hit:SetScript("OnDragStart", function() frame:GetScript("OnDragStart")(frame) end)
-    c.hit:SetScript("OnDragStop", function() frame:GetScript("OnDragStop")(frame) end)
+    ForwardDrag(c.hit)
 
     cards[i] = c
     return c
 end
 
--- Eine Zeile = farbiges Label ("Bedarf") + Namensliste
+-- Eine Zeile = farbiges Label ("NEED") + Namensliste
 local function GetLine(c, j)
     if c.lines[j] then return c.lines[j] end
     local l = {}
-    l.pill = c:CreateTexture(nil, "ARTWORK")
-    l.pill:SetTexture(FLAT)
-    l.pill:SetSize(PILL_W, 14)
-    l.label = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    l.pill = Tex(c, "ARTWORK")
+    l.pill:SetSize(PILL_W, 16)
+    l.label = Text(c, 10)
     l.label:SetPoint("CENTER", l.pill, "CENTER", 0, 0)
-    l.names = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    l.names:SetPoint("TOPLEFT", l.pill, "TOPRIGHT", 7, -1)
-    l.names:SetWidth(CARD_W - 9 - PILL_W - 7 - 8)
+    l.names = Text(c, 12, C.text)
+    l.names:SetPoint("TOPLEFT", l.pill, "TOPRIGHT", 8, -1)
+    l.names:SetWidth(CARD_W - 10 - PILL_W - 8 - 10)
     l.names:SetJustifyH("LEFT")
     l.names:SetJustifyV("TOP")
     l.names:SetWordWrap(true)
@@ -419,9 +477,11 @@ local function GetLine(c, j)
         GameTooltip:Show()
     end)
     l.hover:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    l.hover:RegisterForDrag("LeftButton")
-    l.hover:SetScript("OnDragStart", function() frame:GetScript("OnDragStart")(frame) end)
-    l.hover:SetScript("OnDragStop", function() frame:GetScript("OnDragStop")(frame) end)
+    l.hover:RegisterForClicks("RightButtonUp")
+    l.hover:SetScript("OnClick", function()
+        if c.entry then RemoveEntry(c.entry) end
+    end)
+    ForwardDrag(l.hover)
     l.hover:Hide()
 
     c.lines[j] = l
@@ -435,8 +495,6 @@ local function KeepTogether(s) return (s:gsub(" ", NBSP)) end
 
 -- Ab so vielen Spielern ohne Wurf wird eine Zeile eingeklappt
 local COLLAPSE_MIN = 4
-
-local GOLD = "ffffd100"
 
 local function BuildLines(e)
     local groups = {}
@@ -468,26 +526,26 @@ local function BuildLines(e)
                 for _, v in ipairs(list) do tip[#tip + 1] = v.name end
                 lines[#lines + 1] = {
                     color = ch.color, label = ch.label,
-                    text = "|cff8a8a8a" .. L.players:format(#list) .. "|r",
+                    text = "|c" .. MUTED_HEX .. L.players:format(#list) .. "|r",
                     tip = tip,
                 }
             else
                 local names = {}
                 for _, v in ipairs(list) do
                     local s = KeepTogether(v.name)
-                    if v.name == e.winner then s = "|c" .. GOLD .. s .. "|r" end
-                    if v.roll and db.showRolls then s = s .. NBSP .. "|cff8a8a8a" .. v.roll .. "|r" end
+                    if v.name == e.winner then s = "|c" .. ACCENT_HEX .. s .. "|r" end
+                    if v.roll and db.showRolls then s = s .. NBSP .. "|c" .. MUTED_HEX .. v.roll .. "|r" end
                     names[#names + 1] = s
                 end
-                lines[#lines + 1] = { color = ch.color, label = ch.label, text = table.concat(names, "|cff606060,|r ") }
+                lines[#lines + 1] = { color = ch.color, label = ch.label, text = table.concat(names, "|cff4f566b,|r ") }
             end
         end
     end
 
     if e.winner then
-        lines[#lines + 1] = { color = GOLD, label = L.winner, text = "|c" .. GOLD .. e.winner .. "|r" }
+        lines[#lines + 1] = { color = ACCENT_HEX, label = L.winner, text = "|c" .. ACCENT_HEX .. e.winner .. "|r" }
     elseif e.allPassed then
-        lines[#lines + 1] = { color = "ff9d9d9d", label = PASS or "Pass", text = "|cff9d9d9d" .. L.allPass .. "|r" }
+        lines[#lines + 1] = { color = "ff9d9d9d", label = PASS or "Pass", text = "|c" .. MUTED_HEX .. L.allPass .. "|r" }
     end
     return lines
 end
@@ -508,12 +566,13 @@ local function Refresh()
         local e = entries[i]
         local c = GetCard(i)
         c.link = e.link
+        c.entry = e
         c:ClearAllPoints()
         c:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, y)
 
         local r, g, b = QualityColor(e.link)
         c.stripe:SetVertexColor(r, g, b, 0.9)
-        c.iconBorder:SetVertexColor(r, g, b, 0.9)
+        c.iconBorder:SetVertexColor(r, g, b, 0.8)
         c.icon:SetTexture((e.itemID and GetIcon(e.itemID)) or 134400)
         c.name:SetText(e.link:match("%[(.-)%]") or e.link)
         c.name:SetTextColor(r, g, b)
@@ -523,32 +582,32 @@ local function Refresh()
             c:SetAlpha(0.8)
         else
             local chosen, total = Progress(e)
-            c.counter:SetText(total > 0 and (chosen .. "/" .. total) or "")
+            c.counter:SetText(total > 0 and (chosen .. " / " .. total) or "")
             c:SetAlpha(1)
         end
 
-        local ly = -40
+        local ly = -46
         local data = BuildLines(e)
         for j, d in ipairs(data) do
             local l = GetLine(c, j)
             local lr, lg, lb = HexToRGB(d.color)
             l.pill:ClearAllPoints()
-            l.pill:SetPoint("TOPLEFT", c, "TOPLEFT", 9, ly)
-            l.pill:SetVertexColor(lr, lg, lb, 0.16)
-            l.label:SetText(d.label)
+            l.pill:SetPoint("TOPLEFT", c, "TOPLEFT", 10, ly)
+            l.pill:SetVertexColor(lr, lg, lb, 0.14)
+            l.label:SetText(d.label:upper())
             l.label:SetTextColor(lr, lg, lb)
             l.names:SetText(d.text)
             l.tip, l.tipTitle, l.tipR, l.tipG, l.tipB = d.tip, d.label, lr, lg, lb
             l.hover:SetShown(d.tip ~= nil)
             l.pill:Show(); l.label:Show(); l.names:Show()
-            ly = ly - math.max(14, l.names:GetStringHeight() + 2) - 4
+            ly = ly - math.max(16, l.names:GetStringHeight() + 2) - 5
         end
         for j = #data + 1, #c.lines do
             local l = c.lines[j]
             l.pill:Hide(); l.label:Hide(); l.names:Hide(); l.hover:Hide()
         end
 
-        local h = -ly + 4
+        local h = -ly + 5
         c:SetHeight(h)
         c:Show()
         y = y - h - 6
@@ -558,17 +617,27 @@ local function Refresh()
 
     if shown == 0 then
         emptyText:Show()
-        frame:SetHeight(HEAD_H + 34)
+        frame:SetHeight(HEAD_H + 40)
     else
         emptyText:Hide()
         frame:SetHeight(-y + PAD - 6)
     end
 end
 
+RemoveEntry = function(e)
+    for i = #entries, 1, -1 do
+        if entries[i] == e then table.remove(entries, i) end
+    end
+    GameTooltip:Hide()
+    Refresh()
+    if #entries == 0 and db.autoHide then frame:Hide() end
+end
+
 local function ApplyAppearance()
     frame:SetScale(db.scale)
-    frame:SetBackdropColor(BG_R, BG_G, BG_B, db.bgAlpha)
-    frame:SetBackdropBorderColor(0, 0, 0, math.max(db.bgAlpha, 0.4))
+    frame:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], db.bgAlpha)
+    frame:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], math.max(db.bgAlpha, 0.4))
+    header:SetAlpha(math.max(db.bgAlpha, 0.4))
     if frame:IsShown() then Refresh() end
 end
 
@@ -654,7 +723,7 @@ local function Prune()
     end
 end
 
-local function Print(msg) print("|cff33ff99LootWatch|r: " .. msg) end
+local function Print(msg) print("|cffa494ffLootWatch|r: " .. msg) end
 
 local function RunTest()
     -- Läuft absichtlich durch den echten Parser, testet also die Muster mit.
@@ -699,66 +768,24 @@ end
 ---------------------------------------------------------------------------
 local options
 local controls = {}
+local OPT_W, OPT_H, ROW_H = 480, 540, 36
 
-local function CreateCheck(parent, label, key, onChange)
-    local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    c:SetSize(26, 26)
-    local t = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    t:SetPoint("LEFT", c, "RIGHT", 2, 1)
-    t:SetText(label)
-    c:SetScript("OnClick", function(self)
-        db[key] = self:GetChecked() and true or false
-        if onChange then onChange() end
+local function CreateButton(parent, text, width, onClick, primary)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(width, 28)
+    local border = primary and C.accent or C.border
+    SetFlatBackdrop(b, C.panel, 1, border, 1)
+    b.text = Text(b, 13, C.text)
+    b.text:SetPoint("CENTER")
+    b.text:SetText(text)
+    b:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(C.accent[1], C.accent[2], C.accent[3], 1)
+        self:SetBackdropColor(C.row[1], C.row[2], C.row[3], 1)
     end)
-    c.Refresh = function() c:SetChecked(db[key]) end
-    controls[#controls + 1] = c
-    return c
-end
-
-local function CreateSlider(parent, label, key, minV, maxV, step, fmt, onChange)
-    local s = CreateFrame("Slider", nil, parent, "BackdropTemplate")
-    s:SetOrientation("HORIZONTAL")
-    s:SetSize(200, 17)
-    s:EnableMouse(true)
-    s:SetBackdrop({
-        bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
-        edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
-        tile = true, tileSize = 8, edgeSize = 8,
-        insets = { left = 3, right = 3, top = 6, bottom = 6 },
-    })
-    s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-    s:SetMinMaxValues(minV, maxV)
-    s:SetValueStep(step)
-    if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
-
-    s.label = s:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    s.label:SetPoint("BOTTOMLEFT", s, "TOPLEFT", 0, 3)
-    s.label:SetText(label)
-
-    s.value = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    s.value:SetPoint("LEFT", s, "RIGHT", 10, 0)
-
-    s:SetScript("OnValueChanged", function(self, v)
-        v = math.floor(v / step + 0.5) * step
-        if self.refreshing then return end
-        db[key] = v
-        self.value:SetText(fmt(v))
-        if onChange then onChange() end
+    b:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(border[1], border[2], border[3], 1)
+        self:SetBackdropColor(C.panel[1], C.panel[2], C.panel[3], 1)
     end)
-    s.Refresh = function()
-        s.refreshing = true
-        s:SetValue(db[key])
-        s.refreshing = false
-        s.value:SetText(fmt(db[key]))
-    end
-    controls[#controls + 1] = s
-    return s
-end
-
-local function CreateButton(parent, text, width, onClick)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(width, 22)
-    b:SetText(text)
     b:SetScript("OnClick", function()
         -- Fehler sichtbar im Chat ausgeben, auch wenn Lua-Fehler ausgeblendet sind
         local ok, err = pcall(onClick)
@@ -767,13 +794,113 @@ local function CreateButton(parent, text, width, onClick)
     return b
 end
 
+-- Schalter im Pillen-Look: zwei Kreise + Rechteck, Knopf wandert nach rechts
+local function CreateToggle(parent, key, onChange)
+    local t = CreateFrame("Button", nil, parent)
+    t:SetSize(38, 20)
+
+    t.mid = Tex(t, "ARTWORK")
+    t.mid:SetPoint("TOPLEFT", 10, 0)
+    t.mid:SetPoint("BOTTOMRIGHT", -10, 0)
+    t.left = t:CreateTexture(nil, "ARTWORK")
+    t.left:SetTexture(ROUND)
+    t.left:SetSize(20, 20)
+    t.left:SetPoint("LEFT")
+    t.right = t:CreateTexture(nil, "ARTWORK")
+    t.right:SetTexture(ROUND)
+    t.right:SetSize(20, 20)
+    t.right:SetPoint("RIGHT")
+    t.knob = t:CreateTexture(nil, "OVERLAY")
+    t.knob:SetTexture(ROUND)
+    t.knob:SetSize(14, 14)
+
+    t.Refresh = function()
+        local on = db[key]
+        local col = on and C.accent or C.off
+        for _, p in ipairs({ t.mid, t.left, t.right }) do
+            p:SetVertexColor(col[1], col[2], col[3])
+        end
+        t.knob:ClearAllPoints()
+        if on then
+            t.knob:SetPoint("RIGHT", -3, 0)
+            t.knob:SetVertexColor(1, 1, 1)
+        else
+            t.knob:SetPoint("LEFT", 3, 0)
+            t.knob:SetVertexColor(0.72, 0.69, 0.65)
+        end
+    end
+    t:SetScript("OnClick", function()
+        db[key] = not db[key]
+        t.Refresh()
+        if onChange then onChange() end
+    end)
+    controls[#controls + 1] = t
+    return t
+end
+
+-- Schieberegler: dünne Spur, Füllung in Akzentfarbe, runder Knopf, Wert-Box rechts
+local function CreateSlider(parent, key, minV, maxV, step, fmt, onChange)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(210, 24)
+
+    local box = CreateFrame("Frame", nil, holder, "BackdropTemplate")
+    box:SetSize(50, 24)
+    box:SetPoint("RIGHT")
+    SetFlatBackdrop(box, C.bg, 1, C.border, 1)
+    local val = Text(box, 12, C.text)
+    val:SetPoint("CENTER")
+
+    local s = CreateFrame("Slider", nil, holder)
+    s:SetOrientation("HORIZONTAL")
+    s:SetHeight(16)
+    s:SetPoint("LEFT")
+    s:SetPoint("RIGHT", box, "LEFT", -12, 0)
+    s:EnableMouse(true)
+    s:SetHitRectInsets(0, 0, -4, -4)
+    s:SetMinMaxValues(minV, maxV)
+    s:SetValueStep(step)
+    if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
+
+    local track = Tex(s, "BACKGROUND", C.off)
+    track:SetHeight(4)
+    track:SetPoint("LEFT")
+    track:SetPoint("RIGHT")
+
+    s:SetThumbTexture(ROUND)
+    local thumb = s:GetThumbTexture()
+    thumb:SetSize(14, 14)
+    thumb:SetVertexColor(0.80, 0.76, 1.00)
+    thumb:SetDrawLayer("OVERLAY")
+
+    local fill = Tex(s, "BORDER", C.accent)
+    fill:SetHeight(4)
+    fill:SetPoint("LEFT", track, "LEFT")
+    fill:SetPoint("RIGHT", thumb, "CENTER")
+
+    s:SetScript("OnValueChanged", function(self, v)
+        v = math.floor(v / step + 0.5) * step
+        if self.refreshing then return end
+        db[key] = v
+        val:SetText(fmt(v))
+        if onChange then onChange() end
+    end)
+    holder.Refresh = function()
+        s.refreshing = true
+        s:SetValue(db[key])
+        s.refreshing = false
+        val:SetText(fmt(db[key]))
+    end
+    controls[#controls + 1] = holder
+    return holder
+end
+
 local function BuildOptions()
     options = CreateFrame("Frame", "LootWatchOptionsFrame", UIParent, "BackdropTemplate")
-    options:SetSize(360, 450)
+    options:SetSize(OPT_W, OPT_H)
     options:SetPoint("CENTER")
     options:SetFrameStrata("HIGH")
     options:SetToplevel(true)
-    SetFlatBackdrop(options, BG_R, BG_G, BG_B, 0.96, 0, 0, 0, 1)
+    SetFlatBackdrop(options, C.bg, 0.97, C.border, 1)
     options:SetClampedToScreen(true)
     options:SetMovable(true)
     options:EnableMouse(true)
@@ -783,74 +910,94 @@ local function BuildOptions()
     options:Hide()
     tinsert(UISpecialFrames, "LootWatchOptionsFrame")   -- ESC schließt
 
-    local bar = options:CreateTexture(nil, "BORDER")
-    bar:SetTexture(FLAT)
-    bar:SetPoint("TOPLEFT", 1, -1)
-    bar:SetPoint("TOPRIGHT", -1, -1)
-    bar:SetHeight(30)
-    bar:SetVertexColor(1, 1, 1, 0.05)
+    -- Kopf: großer Titel, Untertitel, Schließen-Box
+    local head = Text(options, 24, C.text)
+    head:SetPoint("TOPLEFT", 22, -18)
+    head:SetText(L.title)
+    local sub = Text(options, 12, C.muted)
+    sub:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -5)
+    sub:SetText(L.subtitle)
 
-    local line = options:CreateTexture(nil, "ARTWORK")
-    line:SetTexture(FLAT)
-    line:SetPoint("TOPLEFT", bar, "BOTTOMLEFT")
-    line:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT")
-    line:SetHeight(1)
-    line:SetVertexColor(1, 0.82, 0, 0.5)
-
-    local head = options:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    head:SetPoint("LEFT", bar, "LEFT", 12, 0)
-    head:SetText(L.settings)
-
-    local x = CreateFrame("Button", nil, options)
-    x:SetSize(22, 22)
-    x:SetPoint("RIGHT", bar, "RIGHT", -4, 0)
-    local xbg = x:CreateTexture(nil, "BACKGROUND")
-    xbg:SetTexture(FLAT)
-    xbg:SetAllPoints()
-    xbg:SetVertexColor(1, 1, 1, 0)
-    local xt = x:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local x = BoxButton(options, 28, 28)
+    x:SetPoint("TOPRIGHT", -14, -14)
+    local xt = Text(x, 15, C.muted)
     xt:SetPoint("CENTER", 0, 1)
     xt:SetText("x")
-    xt:SetTextColor(0.7, 0.7, 0.7)
-    x:SetScript("OnEnter", function() xbg:SetVertexColor(1, 1, 1, 0.12) end)
-    x:SetScript("OnLeave", function() xbg:SetVertexColor(1, 1, 1, 0) end)
     x:SetScript("OnClick", function() options:Hide() end)
 
-    -- Checkboxen
-    local y = -50
-    local function placeCheck(label, key, onChange)
-        local c = CreateCheck(options, label, key, onChange)
-        c:SetPoint("TOPLEFT", 22, y)
-        y = y - 28
-    end
-    placeCheck(L.autoShow, "autoShow")
-    placeCheck(L.autoHide, "autoHide")
-    placeCheck(L.showWaiting, "showWaiting", ApplyAppearance)
-    placeCheck(L.showRolls, "showRolls", ApplyAppearance)
-    placeCheck(L.locked, "locked")
+    local topLine = Tex(options, "ARTWORK", C.border)
+    topLine:SetHeight(1)
+    topLine:SetPoint("TOPLEFT", 1, -72)
+    topLine:SetPoint("TOPRIGHT", -1, -72)
 
-    -- Slider
-    y = y - 22
-    local function placeSlider(...)
-        local s = CreateSlider(options, ...)
-        s:SetPoint("TOPLEFT", 28, y)
-        y = y - 46
-    end
-    placeSlider(L.maxEntries, "maxEntries", 1, 10, 1,
-        function(v) return tostring(v) end, ApplyAppearance)
-    placeSlider(L.expire, "expire", 30, 900, 30,
-        function(v) return ("%d s"):format(v) end)
-    local function pct(v) return ("%d %%"):format(math.floor(v * 100 + 0.5)) end
-    placeSlider(L.scale, "scale", 0.6, 1.6, 0.05, pct, ApplyAppearance)
-    placeSlider(L.bgAlpha, "bgAlpha", 0, 1, 0.05, pct, ApplyAppearance)
+    -- Sektionen mit Zeilen: Beschriftung links, Bedienelement rechts
+    local y = -88
+    local panel, rowIndex
 
-    -- Buttons
-    local b1 = CreateButton(options, L.test, 90, RunTest)
-    b1:SetPoint("BOTTOMLEFT", 22, 22)
+    local function Section(text, rows)
+        local s = Text(options, 11, C.muted)
+        s:SetPoint("TOPLEFT", 22, y)
+        s:SetText(text:upper())
+        y = y - 18
+        panel = CreateFrame("Frame", nil, options, "BackdropTemplate")
+        panel:SetPoint("TOPLEFT", 16, y)
+        panel:SetPoint("TOPRIGHT", -16, y)
+        panel:SetHeight(rows * ROW_H)
+        SetFlatBackdrop(panel, C.panel, 1, C.border, 1)
+        rowIndex = 0
+        y = y - rows * ROW_H - 18
+    end
+
+    local function Row(label, control)
+        local ry = -rowIndex * ROW_H
+        if rowIndex > 0 then
+            local sep = Tex(panel, "ARTWORK", C.border, 0.6)
+            sep:SetHeight(1)
+            sep:SetPoint("TOPLEFT", 1, ry)
+            sep:SetPoint("TOPRIGHT", -1, ry)
+        end
+        local t = Text(panel, 13, C.text)
+        t:SetPoint("LEFT", panel, "TOPLEFT", 14, ry - ROW_H / 2)
+        t:SetText(label)
+        control:SetPoint("RIGHT", panel, "TOPRIGHT", -14, ry - ROW_H / 2)
+        rowIndex = rowIndex + 1
+    end
+
+    local function pct(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end
+    local function int(v) return tostring(math.floor(v + 0.5)) end
+    local function sec(v) return ("%ds"):format(math.floor(v + 0.5)) end
+
+    Section(L.secDisplay, 5)
+    Row(L.showRolls,   CreateToggle(panel, "showRolls", ApplyAppearance))
+    Row(L.showWaiting, CreateToggle(panel, "showWaiting", ApplyAppearance))
+    Row(L.maxEntries,  CreateSlider(panel, "maxEntries", 1, 10, 1, int, ApplyAppearance))
+    Row(L.scale,       CreateSlider(panel, "scale", 0.6, 1.6, 0.05, pct, ApplyAppearance))
+    Row(L.bgAlpha,     CreateSlider(panel, "bgAlpha", 0, 1, 0.05, pct, ApplyAppearance))
+
+    Section(L.secBehavior, 4)
+    Row(L.autoShow, CreateToggle(panel, "autoShow"))
+    Row(L.autoHide, CreateToggle(panel, "autoHide"))
+    Row(L.expire,   CreateSlider(panel, "expire", 30, 900, 30, sec))
+    Row(L.locked,   CreateToggle(panel, "locked"))
+
+    -- Fußleiste
+    local foot = Tex(options, "BORDER", C.panel)
+    foot:SetPoint("BOTTOMLEFT", 1, 1)
+    foot:SetPoint("BOTTOMRIGHT", -1, 1)
+    foot:SetHeight(56)
+    local footLine = Tex(options, "ARTWORK", C.border)
+    footLine:SetHeight(1)
+    footLine:SetPoint("BOTTOMLEFT", foot, "TOPLEFT")
+    footLine:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT")
+
+    local b1 = CreateButton(options, L.test, 70, RunTest)
+    b1:SetPoint("BOTTOMLEFT", 16, 14)
     local b2 = CreateButton(options, L.clear, 100, function() wipe(entries); Refresh() end)
     b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
-    local b3 = CreateButton(options, L.resetPos, 120, ResetPosition)
+    local b3 = CreateButton(options, L.resetPos, 150, ResetPosition)
     b3:SetPoint("LEFT", b2, "RIGHT", 6, 0)
+    local b4 = CreateButton(options, L.close, 100, function() options:Hide() end, true)
+    b4:SetPoint("BOTTOMRIGHT", -16, 14)
 
     options:SetScript("OnShow", function()
         for _, c in ipairs(controls) do c.Refresh() end
