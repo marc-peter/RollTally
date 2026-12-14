@@ -6,3 +6,6 @@ WoW-Addon für **WoW Forever** (Interface 16001, `RollTally_Forever.toc`): zeigt
 - Erkennung läuft über `CHAT_MSG_LOOT` mit Mustern aus den GlobalStrings. Forever stellt den Meldungen `|HlootHistory:%d|h[Loot]|h: ` voran; diese ID ist keine Wurfzahl.
 - Forever-Namen haben Vor- und Nachnamen ("Byto Shift"); `UnitName("player")` liefert nur den Vornamen. `ResolveName` führt beide zusammen.
 - Kein Lua lokal verfügbar: Änderungen werden im Spiel getestet (`/rt test`).
+- Releases: Änderungen über PR auf `main`. Jeder Merge erzeugt per `.github/workflows/release.yml` einen Tag `vX.Y.Z` und ein Paket (BigWigs Packager, `-g forever`). PR-Labels steuern den Sprung: `release:major`, `release:minor`, sonst Patch; `skip-release` = keine Version. Reine Doku-/Workflow-Änderungen lösen nichts aus.
+- `## Version: @project-version@` in den `.toc` nicht von Hand ändern, der Packager setzt die Version ein. Was in die ZIP kommt, regelt `.pkgmeta`.
+- CurseForge-Upload braucht `## X-Curse-Project-ID: <id>` in beiden `.toc` und das Repo-Secret `CF_API_TOKEN`.

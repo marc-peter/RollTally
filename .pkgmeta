@@ -1,0 +1,7 @@
+package-as: RollTally
+
+ignore:
+  - deploy.ps1
+  - CLAUDE.md
+  - README.md
+  - media
