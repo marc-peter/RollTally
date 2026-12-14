@@ -1,6 +1,6 @@
 ## Interface: 16001, 120107, 50504, 11509
 ## Title: RollTally
-## Notes: Zeigt, wer bei Loot-Würfen Need / Greed / Pass gewählt hat.
+## Notes: Shows who picked Need, Greed or Pass on loot rolls, with roll numbers and the winner.
 ## Notes-deDE: Zeigt, wer bei Loot-Würfen Bedarf / Gier / Passen gewählt hat.
 ## Author: Byto
 ## Version: @project-version@
