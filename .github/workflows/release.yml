@@ -1,0 +1,89 @@
+# Neue Version bei jedem Merge (oder Push) auf main.
+#
+# Versionssprung über PR-Labels:
+#   release:major  -> 2.0.0
+#   release:minor  -> 1.3.0
+#   (kein Label)   -> 1.2.4   (Patch)
+#   skip-release   -> keine neue Version
+#
+# Ablauf: nächste Version berechnen -> annotierten Tag vX.Y.Z setzen und
+# pushen -> BigWigs Packager baut die ZIP, erstellt ein GitHub-Release und
+# lädt zu CurseForge hoch (sobald X-Curse-Project-ID in der .toc steht und
+# das Secret CF_API_TOKEN gesetzt ist).
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "CLAUDE.md"
+      - "media/**"
+      - "deploy.ps1"
+      - ".github/**"
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Versionssprung aus PR-Labels bestimmen
+        id: bump
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          labels=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+                   --jq '[.[].labels[].name] | join(",")' 2>/dev/null || true)
+          echo "PR-Labels: ${labels:-<keine>}"
+          bump=patch
+          case ",$labels," in
+            *,skip-release,*)  bump=skip ;;
+            *,release:major,*) bump=major ;;
+            *,release:minor,*) bump=minor ;;
+          esac
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+
+      - name: Nächste Version berechnen und taggen
+        id: tag
+        if: steps.bump.outputs.bump != 'skip'
+        run: |
+          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$last" ]; then
+            next="v1.0.0"
+          else
+            IFS=. read -r major minor patch <<< "${last#v}"
+            case "${{ steps.bump.outputs.bump }}" in
+              major) next="v$((major + 1)).0.0" ;;
+              minor) next="v${major}.$((minor + 1)).0" ;;
+              *)     next="v${major}.${minor}.$((patch + 1))" ;;
+            esac
+          fi
+          echo "Letzte Version: ${last:-<keine>} -> neue Version: $next"
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$next" -m "RollTally $next"
+          git push origin "$next"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Paketieren und veröffentlichen
+        if: steps.bump.outputs.bump != 'skip'
+        # Auf Commit gepinnt, damit ein verschobener Tag keinen fremden Code mit
+        # Zugriff auf CF_API_TOKEN ausführt. Zum Aktualisieren neue SHA eintragen.
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
+        with:
+          args: -g forever
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

@@ -3,7 +3,8 @@
 ## Notes: Zeigt, wer bei Loot-Würfen Need / Greed / Pass gewählt hat.
 ## Notes-deDE: Zeigt, wer bei Loot-Würfen Bedarf / Gier / Passen gewählt hat.
 ## Author: Byto
-## Version: 1.0.0
+## Version: @project-version@
 ## SavedVariables: RollTallyDB
+## X-Curse-Project-ID: 1874322
 
 RollTally.lua
