@@ -1,8 +1,8 @@
-# LootWatch
+# RollTally
 
 See at a glance who picked **Need**, **Greed** or **Pass** on every loot roll in your group or raid.
 
-When an item is rolled on, LootWatch opens a small, clean window that tracks the roll live:
+When an item is rolled on, RollTally opens a small, clean window that tracks the roll live:
 
 - **Who chose what:** Need, Greed, Pass (and Transmog / Disenchant where the game has them), color-coded
 - **Roll numbers** next to each name, sorted from highest to lowest
@@ -12,7 +12,7 @@ When an item is rolled on, LootWatch opens a small, clean window that tracks the
 
 ## Built for WoW Forever
 
-LootWatch is made and tested for **World of Warcraft: Forever**. It reads the game's own loot messages, so it works with any client language, and it handles Forever's first-and-last-name characters correctly.
+RollTally is made and tested for **World of Warcraft: Forever**. It reads the game's own loot messages, so it works with any client language, and it handles Forever's first-and-last-name characters correctly.
 
 ## Clean and out of the way
 
@@ -22,7 +22,7 @@ LootWatch is made and tested for **World of Warcraft: Forever**. It reads the ga
 
 ## Settings
 
-Click the gear icon in the window, type `/lw config`, or open **Options → AddOns → LootWatch**.
+Click the gear icon in the window, type `/rt config`, or open **Options → AddOns → RollTally**.
 
 - Open the window automatically on rolls
 - Close it when no rolls are left
@@ -34,12 +34,12 @@ Click the gear icon in the window, type `/lw config`, or open **Options → AddO
 
 | Command | What it does |
 | --- | --- |
-| `/lw` | Show or hide the window |
-| `/lw config` | Open the settings |
-| `/lw test` | Show a test entry |
-| `/lw clear` | Clear the list |
-| `/lw reset` | Reset the window position |
+| `/rt` | Show or hide the window |
+| `/rt config` | Open the settings |
+| `/rt test` | Show a test entry |
+| `/rt clear` | Clear the list |
+| `/rt reset` | Reset the window position |
 
 ## Feedback
 
-Found a bug or a loot message LootWatch doesn't pick up? Please open an issue on GitHub and, if you can, paste the loot lines from your chat.
+Found a bug or a loot message RollTally doesn't pick up? Please open an issue on GitHub and, if you can, paste the loot lines from your chat.

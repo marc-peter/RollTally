@@ -1,4 +1,4 @@
--- LootWatch: zeigt, wer bei Loot-Würfen Need / Greed / Pass gewählt hat.
+-- RollTally: zeigt, wer bei Loot-Würfen Need / Greed / Pass gewählt hat.
 -- Funktioniert über die Loot-Chatmeldungen (CHAT_MSG_LOOT). Die Muster werden
 -- aus den GlobalStrings des Clients gebaut, daher klappt es in jeder Sprache.
 
@@ -18,17 +18,17 @@ local DEFAULTS = {
     bgAlpha     = 0.85,
 }
 
-local db  -- wird in ADDON_LOADED gesetzt (LootWatchDB)
+local db  -- wird in ADDON_LOADED gesetzt (RollTallyDB)
 
 local isDE = GetLocale() == "deDE"
 local function T(de, en) return isDE and de or en end
 local L = {
-    title       = "LootWatch",
+    title       = "RollTally",
     waiting     = T("Ausstehend", "Waiting"),
     winner      = T("Gewinner", "Winner"),
     allPass     = T("Alle haben gepasst", "Everyone passed"),
     empty       = T("Keine aktiven Würfe.", "No active rolls."),
-    settings    = T("LootWatch – Einstellungen", "LootWatch – Settings"),
+    settings    = T("RollTally – Einstellungen", "RollTally – Settings"),
     openOptions = T("Einstellungen öffnen", "Open settings"),
     autoShow    = T("Bei Würfen automatisch öffnen", "Open automatically on rolls"),
     autoHide    = T("Schließen, wenn keine Würfe mehr", "Close when no rolls are left"),
@@ -294,7 +294,7 @@ end
 ---------------------------------------------------------------------------
 -- Hauptfenster
 ---------------------------------------------------------------------------
-local frame = CreateFrame("Frame", "LootWatchFrame", UIParent, "BackdropTemplate")
+local frame = CreateFrame("Frame", "RollTallyFrame", UIParent, "BackdropTemplate")
 frame:SetSize(WIDTH, 60)
 frame:SetPoint("CENTER", UIParent, "CENTER", 300, 100)
 SetFlatBackdrop(frame, C.bg, DEFAULTS.bgAlpha, C.border, 1)
@@ -723,7 +723,7 @@ local function Prune()
     end
 end
 
-local function Print(msg) print("|cffa494ffLootWatch|r: " .. msg) end
+local function Print(msg) print("|cffa494ffRollTally|r: " .. msg) end
 
 local function RunTest()
     -- Läuft absichtlich durch den echten Parser, testet also die Muster mit.
@@ -895,7 +895,7 @@ local function CreateSlider(parent, key, minV, maxV, step, fmt, onChange)
 end
 
 local function BuildOptions()
-    options = CreateFrame("Frame", "LootWatchOptionsFrame", UIParent, "BackdropTemplate")
+    options = CreateFrame("Frame", "RollTallyOptionsFrame", UIParent, "BackdropTemplate")
     options:SetSize(OPT_W, OPT_H)
     options:SetPoint("CENTER")
     options:SetFrameStrata("HIGH")
@@ -908,7 +908,7 @@ local function BuildOptions()
     options:SetScript("OnDragStart", options.StartMoving)
     options:SetScript("OnDragStop", options.StopMovingOrSizing)
     options:Hide()
-    tinsert(UISpecialFrames, "LootWatchOptionsFrame")   -- ESC schließt
+    tinsert(UISpecialFrames, "RollTallyOptionsFrame")   -- ESC schließt
 
     -- Kopf: großer Titel, Untertitel, Schließen-Box
     local head = Text(options, 24, C.text)
@@ -1019,15 +1019,15 @@ gear:SetScript("OnClick", ToggleOptions)
 -- Eintrag im Spielmenü (Optionen > AddOns), öffnet unser Fenster.
 local function RegisterBlizzardOptions()
     local panel = CreateFrame("Frame")
-    panel.name = "LootWatch"
+    panel.name = "RollTally"
     local t = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     t:SetPoint("TOPLEFT", 16, -16)
-    t:SetText("LootWatch")
+    t:SetText("RollTally")
     local b = CreateButton(panel, L.openOptions, 200, OpenOptions)
     b:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -12)
 
     if Settings and Settings.RegisterCanvasLayoutCategory then
-        local category = Settings.RegisterCanvasLayoutCategory(panel, "LootWatch")
+        local category = Settings.RegisterCanvasLayoutCategory(panel, "RollTally")
         Settings.RegisterAddOnCategory(category)
     elseif InterfaceOptions_AddCategory then
         InterfaceOptions_AddCategory(panel)
@@ -1044,8 +1044,8 @@ events:RegisterEvent("CHAT_MSG_LOOT")
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... ~= ADDON_NAME then return end
-        LootWatchDB = LootWatchDB or {}
-        db = LootWatchDB
+        RollTallyDB = RollTallyDB or {}
+        db = RollTallyDB
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
@@ -1068,9 +1068,9 @@ end)
 ---------------------------------------------------------------------------
 -- Slash-Befehle (bleiben als Abkürzung erhalten)
 ---------------------------------------------------------------------------
-SLASH_LOOTWATCH1 = "/lootwatch"
-SLASH_LOOTWATCH2 = "/lw"
-SlashCmdList.LOOTWATCH = function(input)
+SLASH_ROLLTALLY1 = "/rolltally"
+SLASH_ROLLTALLY2 = "/rt"
+SlashCmdList.ROLLTALLY = function(input)
     local cmd = strtrim((input or ""):lower())
     if cmd == "" then
         if frame:IsShown() then frame:Hide() else frame:Show(); Refresh() end
@@ -1083,6 +1083,6 @@ SlashCmdList.LOOTWATCH = function(input)
     elseif cmd == "reset" then
         ResetPosition()
     else
-        Print("/lw – " .. T("Fenster an/aus", "toggle window") .. ", /lw config, /lw test, /lw clear, /lw reset")
+        Print("/rt – " .. T("Fenster an/aus", "toggle window") .. ", /rt config, /rt test, /rt clear, /rt reset")
     end
 end

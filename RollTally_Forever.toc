@@ -1,9 +1,9 @@
-## Interface: 16001, 120107, 50504, 11509
-## Title: LootWatch
+## Interface: 16001
+## Title: RollTally
 ## Notes: Zeigt, wer bei Loot-Würfen Need / Greed / Pass gewählt hat.
 ## Notes-deDE: Zeigt, wer bei Loot-Würfen Bedarf / Gier / Passen gewählt hat.
 ## Author: Byto
 ## Version: 1.0.0
-## SavedVariables: LootWatchDB
+## SavedVariables: RollTallyDB
 
-LootWatch.lua
+RollTally.lua
