@@ -7,9 +7,9 @@
 #   skip-release   -> keine neue Version
 #
 # Ablauf: nächste Version berechnen -> annotierten Tag vX.Y.Z setzen und
-# pushen -> BigWigs Packager baut die ZIP, erstellt ein GitHub-Release und
-# lädt zu CurseForge hoch (sobald X-Curse-Project-ID in der .toc steht und
-# das Secret CF_API_TOKEN gesetzt ist).
+# pushen -> package.yml starten. Dort baut der BigWigs Packager die ZIP,
+# erstellt ein GitHub-Release und lädt zu CurseForge hoch (Secret
+# CF_API_TOKEN nötig).
 
 name: Release
 
@@ -30,12 +30,13 @@ concurrency:
 permissions:
   contents: write
   pull-requests: read
+  actions: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -77,13 +78,11 @@ jobs:
           git push origin "$next"
           echo "version=$next" >> "$GITHUB_OUTPUT"
 
-      - name: Paketieren und veröffentlichen
+      # Paketieren läuft in package.yml. Ein Tag-Push mit GITHUB_TOKEN startet
+      # keine weiteren Workflows, workflow_dispatch dagegen schon.
+      - name: Paketieren starten
         if: steps.bump.outputs.bump != 'skip'
-        # Auf Commit gepinnt, damit ein verschobener Tag keinen fremden Code mit
-        # Zugriff auf CF_API_TOKEN ausführt. Zum Aktualisieren neue SHA eintragen.
-        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
-        with:
-          args: -g forever
         env:
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: gh workflow run package.yml --ref main -f tag="$VERSION"
