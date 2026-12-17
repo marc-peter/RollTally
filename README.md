@@ -10,6 +10,18 @@ When an item is rolled on, RollTally opens a small, clean window that tracks the
 - **The winner**, highlighted once the roll is done
 - **One card per item**, with the item's quality color, tooltip on hover and Shift-click to link it in chat
 
+## Group loot overview
+
+Switch the window to **Group** to see how many items each member has won in the current dungeon or raid:
+
+- Wins on **Need** and **Greed** are counted separately, plus a total
+- Every group member is listed, including those who haven't won anything yet
+- Hover a name to see the items they won
+- Counting starts fresh when you enter a new instance, or click **Reset** to start over
+- The counts survive `/reload` and disconnects
+
+Only won rolls of uncommon (green) quality and above are counted. Items picked up directly, master-looted or traded afterwards are not tracked.
+
 ## Built for WoW Forever
 
 RollTally is made and tested for **World of Warcraft: Forever**. It reads the game's own loot messages, so it works with any client language, and it handles Forever's first-and-last-name characters correctly.
@@ -35,6 +47,7 @@ Click the gear icon in the window, type `/rt config`, or open **Options → AddO
 | Command | What it does |
 | --- | --- |
 | `/rt` | Show or hide the window |
+| `/rt group` | Open the group loot overview |
 | `/rt config` | Open the settings |
 | `/rt test` | Show a test entry |
 | `/rt clear` | Clear the list |

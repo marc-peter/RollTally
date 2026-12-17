@@ -49,6 +49,17 @@ local L = {
     secDisplay  = T("Anzeige", "Display"),
     secBehavior = T("Verhalten", "Behavior"),
     close       = T("Schließen", "Close"),
+    viewRolls   = T("Würfe", "Rolls"),
+    viewGroup   = T("Gruppe", "Group"),
+    colPlayer   = T("Spieler", "Player"),
+    colTotal    = T("Gesamt", "Total"),
+    resetTally  = T("Zurücksetzen", "Reset"),
+    resetTip    = T("Zählung für diese Instanz neu beginnen", "Start counting again for this instance"),
+    noLoot      = T("Noch keine Items verteilt.", "No items handed out yet."),
+    outside     = T("Außerhalb von Instanzen", "Outside instances"),
+    wonItems    = T("Gewonnene Items", "Items won"),
+    noItems     = T("Noch nichts gewonnen", "Nothing won yet"),
+    leftGroup   = T("Nicht mehr in der Gruppe", "No longer in the group"),
 }
 
 local myName = UnitName("player")
@@ -203,17 +214,26 @@ local function GetPlayer(e, name)
     return p
 end
 
+-- Solange ein Mitglied noch nicht geladen ist (z. B. nach dem Ladebildschirm),
+-- liefert der Client "Unknown" als Platzhalter. Solche Namen überspringen.
+local UNKNOWN = UNKNOWNOBJECT or "Unknown"
+local function IsRealName(n)
+    return n and n ~= "" and n ~= UNKNOWN and n ~= "Unknown"
+end
+
 local function ForEachGroupMember(fn)
+    local function emit(n)
+        n = n and ShortName(n)
+        if IsRealName(n) then fn(n) end
+    end
     if IsInRaid() then
         for i = 1, GetNumGroupMembers() do
-            local n = GetRaidRosterInfo(i)
-            if n then fn(ShortName(n)) end
+            emit((GetRaidRosterInfo(i)))
         end
     else
-        fn(myName)
+        emit(myName)
         for i = 1, GetNumSubgroupMembers() do
-            local n = UnitName("party" .. i)
-            if n then fn(ShortName(n)) end
+            emit((UnitName("party" .. i)))
         end
     end
 end
@@ -351,6 +371,43 @@ gearTex:SetDesaturated(true)
 gearTex:SetVertexColor(C.muted[1] + 0.2, C.muted[2] + 0.2, C.muted[3] + 0.2)
 -- OnClick wird unten gesetzt, sobald das Einstellungsfenster existiert.
 
+-- Umschalter "Würfe | Gruppe": zwei aneinanderliegende Segmente
+local SetView   -- wird unten nach Refresh gesetzt
+local segments = {}
+
+local function UpdateSegments()
+    for _, s in ipairs(segments) do
+        local active = db.view == s.view
+        local tc = active and C.text or C.muted
+        s.text:SetTextColor(tc[1], tc[2], tc[3])
+        local bc = (active or s:IsMouseOver()) and C.accent or C.border
+        s:SetBackdropBorderColor(bc[1], bc[2], bc[3], 1)
+        local bg = active and C.row or C.panel
+        s:SetBackdropColor(bg[1], bg[2], bg[3], 1)
+        s:SetFrameLevel(gear:GetFrameLevel() + (active and 2 or 1))
+    end
+end
+
+local function Segment(text, view)
+    local s = CreateFrame("Button", nil, frame, "BackdropTemplate")
+    s:SetSize(54, 20)
+    SetFlatBackdrop(s, C.panel, 1, C.border, 1)
+    s.text = Text(s, 11, C.muted)
+    s.text:SetPoint("CENTER", 0, 0)
+    s.text:SetText(text)
+    s.view = view
+    s:SetScript("OnClick", function() SetView(view) end)
+    s:SetScript("OnEnter", UpdateSegments)
+    s:SetScript("OnLeave", UpdateSegments)
+    segments[#segments + 1] = s
+    return s
+end
+
+local segGroup = Segment(L.viewGroup, "group")
+segGroup:SetPoint("RIGHT", gear, "LEFT", -8, 0)
+local segRolls = Segment(L.viewRolls, "rolls")
+segRolls:SetPoint("RIGHT", segGroup, "LEFT", 1, 0)   -- Rahmen überlappen
+
 local emptyText = Text(frame, 12, C.muted)
 emptyText:SetPoint("TOPLEFT", PAD + 4, -(HEAD_H + 1 + PAD + 4))
 emptyText:SetText(L.empty)
@@ -365,6 +422,97 @@ local function QualityColor(link)
     local hex = link:match("|c(%x%x%x%x%x%x%x%x)")
     if hex then return HexToRGB(hex) end
     return 0.6, 0.6, 0.6
+end
+
+---------------------------------------------------------------------------
+-- Gruppenübersicht: gewonnene Würfe pro Spieler, gezählt pro Instanz.
+-- Liegt in RollTallyDB.tally, übersteht also /reload und Disconnects.
+---------------------------------------------------------------------------
+local MIN_QUALITY = 2   -- ab Grün
+local LINK_QUALITY = {
+    ff9d9d9d = 0, ffffffff = 1, ff1eff00 = 2, ff0070dd = 3, ffa335ee = 4, ffff8000 = 5,
+}
+
+local function ItemQuality(link)
+    local q = GetItemInfoFn and select(3, GetItemInfoFn(link))
+    if q then return q end
+    local hex = link:match("|c(%x%x%x%x%x%x%x%x)")
+    return hex and LINK_QUALITY[hex:lower()]
+end
+
+local function NewTally(key, name)
+    db.tally = { key = key, name = name, started = time(), players = {} }
+end
+
+local function EnsureTally()
+    if not db.tally then NewTally("world", L.outside) end
+    return db.tally
+end
+
+-- Wie ResolveName, nur für die gespeicherte Übersicht: Kurz- und volle
+-- Namen ("Byto" / "Byto Shift") landen in derselben Zeile.
+local function TallyName(name)
+    local players = EnsureTally().players
+    if aliases[name] then name = aliases[name] end
+    if players[name] then return name end
+    for k in pairs(players) do
+        if name:sub(1, #k + 1) == k .. " " then
+            aliases[k] = name
+            players[name] = players[k]
+            players[k] = nil
+            return name
+        elseif k:sub(1, #name + 1) == name .. " " then
+            aliases[name] = k
+            return k
+        end
+    end
+    return name
+end
+
+local function TallyPlayer(name)
+    name = TallyName(name)
+    local players = db.tally.players
+    local p = players[name]
+    if not p then
+        p = { need = 0, greed = 0, total = 0, items = {} }
+        players[name] = p
+    end
+    return p, name
+end
+
+local function AddGroupToTally()
+    ForEachGroupMember(function(n) if n then TallyPlayer(n) end end)
+end
+
+-- Neue Instanz (oder andere Schwierigkeit) = neue Zählung. Außerhalb von
+-- Instanzen bleibt die letzte Zählung stehen, damit man sie noch ansehen kann.
+local function CheckInstance()
+    local name, instanceType, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
+    if instanceType == "party" or instanceType == "raid" then
+        local key = tostring(instanceID or name) .. ":" .. tostring(difficultyID or 0)
+        if not db.tally or db.tally.key ~= key then NewTally(key, name) end
+    end
+    EnsureTally()
+    AddGroupToTally()
+end
+
+local function ResetTally()
+    local t = EnsureTally()
+    NewTally(t.key, t.name)
+    AddGroupToTally()
+end
+
+local function RecordWin(link, winner, choice)
+    local q = ItemQuality(link)
+    if q and q < MIN_QUALITY then return end
+    local p = TallyPlayer(winner)
+    p.total = p.total + 1
+    if choice == "need" then
+        p.need = p.need + 1
+    elseif choice and choice ~= "waiting" and choice ~= "pass" then
+        p.greed = p.greed + 1   -- Gier, Entzaubern, Transmog
+    end
+    table.insert(p.items, { link = link, choice = choice })
 end
 
 -- Eine Karte pro Item
@@ -559,7 +707,7 @@ local function Progress(e)
     return chosen, total
 end
 
-local function Refresh()
+local function RefreshRolls()
     local y = -(HEAD_H + 1 + PAD)
     local shown = 0
     for i = 1, math.min(#entries, db.maxEntries) do
@@ -624,13 +772,216 @@ local function Refresh()
     end
 end
 
+---------------------------------------------------------------------------
+-- Gruppenansicht
+---------------------------------------------------------------------------
+local COL_W  = 46
+local GV_ROW = 22
+local GV_TOP = 28   -- Platz für Instanzname + Zurücksetzen
+
+local NEED_HEX, GREED_HEX = CHOICES.need.color, CHOICES.greed.color
+
+local groupView = CreateFrame("Frame", nil, frame)
+groupView:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(HEAD_H + 1 + PAD))
+groupView:SetWidth(CARD_W)
+groupView:Hide()
+
+local gvReset = BoxButton(groupView, 84, 20, L.resetTip)
+gvReset:SetPoint("TOPRIGHT", 0, 0)
+local gvResetText = Text(gvReset, 11, C.muted)
+gvResetText:SetPoint("CENTER", 0, 0)
+gvResetText:SetText(L.resetTally)
+
+local gvTitle = Text(groupView, 12, C.text)
+gvTitle:SetPoint("LEFT", groupView, "TOPLEFT", 4, -10)
+gvTitle:SetPoint("RIGHT", gvReset, "LEFT", -8, 0)
+gvTitle:SetJustifyH("LEFT")
+gvTitle:SetWordWrap(false)
+
+local gvPanel = CreateFrame("Frame", nil, groupView, "BackdropTemplate")
+gvPanel:SetPoint("TOPLEFT", 0, -GV_TOP)
+gvPanel:SetWidth(CARD_W)
+SetFlatBackdrop(gvPanel, C.panel, 0.95, C.border, 1)
+
+-- Spalten von rechts: Bedarf, Gier, Gesamt
+local function ColX(i) return -6 - (3 - i) * COL_W end
+
+local function ColText(parent, size, i, y)
+    local fs = Text(parent, size)
+    fs:SetWidth(COL_W)
+    fs:SetJustifyH("CENTER")
+    fs:SetPoint("RIGHT", parent, "TOPRIGHT", ColX(i), y)
+    return fs
+end
+
+do
+    local h = Text(gvPanel, 10, C.muted)
+    h:SetPoint("LEFT", gvPanel, "TOPLEFT", 10, -11)
+    h:SetText(L.colPlayer:upper())
+    local heads = {
+        { CHOICES.need.label, NEED_HEX },
+        { CHOICES.greed.label, GREED_HEX },
+        { L.colTotal, MUTED_HEX },
+    }
+    for i, d in ipairs(heads) do
+        local fs = ColText(gvPanel, 10, i, -11)
+        fs:SetText(d[1]:upper())
+        fs:SetTextColor(HexToRGB(d[2]))
+    end
+    local sep = Tex(gvPanel, "ARTWORK", C.border)
+    sep:SetHeight(1)
+    sep:SetPoint("TOPLEFT", 1, -22)
+    sep:SetPoint("TOPRIGHT", -1, -22)
+end
+
+local gvHint = Text(groupView, 11, C.muted)
+gvHint:SetPoint("TOPLEFT", gvPanel, "BOTTOMLEFT", 4, -8)
+gvHint:SetText(L.noLoot)
+
+local gvRows = {}
+
+local function GetGroupRow(i)
+    if gvRows[i] then return gvRows[i] end
+    local r = CreateFrame("Button", nil, gvPanel)
+    r:SetHeight(GV_ROW)
+    r:SetPoint("TOPLEFT", 1, -23 - (i - 1) * GV_ROW)
+    r:SetPoint("TOPRIGHT", -1, -23 - (i - 1) * GV_ROW)
+    r.bg = Tex(r, "BACKGROUND", C.row, 0.45)
+    r.bg:SetAllPoints()
+    r.bg:SetShown(i % 2 == 0)
+    r.hl = Tex(r, "HIGHLIGHT", C.accent, 0.10)
+    r.hl:SetAllPoints()
+
+    r.need  = ColText(r, 12, 1, -GV_ROW / 2)
+    r.greed = ColText(r, 12, 2, -GV_ROW / 2)
+    r.total = ColText(r, 12, 3, -GV_ROW / 2)
+    r.name = Text(r, 12, C.text)
+    r.name:SetPoint("LEFT", r, "LEFT", 9, 0)
+    r.name:SetPoint("RIGHT", r.need, "LEFT", -4, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+
+    r:SetScript("OnEnter", function(self)
+        local d = self.data
+        if not d then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(d.name, 1, 1, 1)
+        if not d.inGroup then
+            GameTooltip:AddLine(L.leftGroup, C.muted[1], C.muted[2], C.muted[3])
+        end
+        if #d.p.items == 0 then
+            GameTooltip:AddLine(L.noItems, C.muted[1], C.muted[2], C.muted[3])
+        else
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L.wonItems, C.muted[1], C.muted[2], C.muted[3])
+            for _, it in ipairs(d.p.items) do
+                local ch = CHOICES[it.choice]
+                local cr, cg, cb = HexToRGB(ch and ch.color or MUTED_HEX)
+                GameTooltip:AddDoubleLine(it.link, ch and ch.label or "", 1, 1, 1, cr, cg, cb)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ForwardDrag(r)
+
+    gvRows[i] = r
+    return r
+end
+
+local function Count(n, hex)
+    if n == 0 then return "|c" .. MUTED_HEX .. "0|r" end
+    return "|c" .. hex .. n .. "|r"
+end
+
+local function RefreshGroup()
+    local t = EnsureTally()
+
+    -- Aktuelle Mitglieder immer aufnehmen, auch mit 0 Items
+    local inGroup = {}
+    ForEachGroupMember(function(n)
+        if n then
+            local _, full = TallyPlayer(n)
+            inGroup[full] = true
+        end
+    end)
+
+    -- Alte Platzhalter-Zeilen ohne Items aufräumen
+    for name, p in pairs(t.players) do
+        if not IsRealName(name) and p.total == 0 then t.players[name] = nil end
+    end
+
+    local list, any = {}, false
+    for name, p in pairs(t.players) do
+        list[#list + 1] = { name = name, p = p, inGroup = inGroup[name] }
+        if p.total > 0 then any = true end
+    end
+    table.sort(list, function(a, b)
+        if a.p.total ~= b.p.total then return a.p.total > b.p.total end
+        if a.p.need ~= b.p.need then return a.p.need > b.p.need end
+        return a.name < b.name
+    end)
+
+    gvTitle:SetText(t.name or "")
+    for i, d in ipairs(list) do
+        local r = GetGroupRow(i)
+        r.data = d
+        r.name:SetText(d.name)
+        local nc = d.inGroup and C.text or C.muted
+        r.name:SetTextColor(nc[1], nc[2], nc[3])
+        r.need:SetText(Count(d.p.need, NEED_HEX))
+        r.greed:SetText(Count(d.p.greed, GREED_HEX))
+        r.total:SetText(Count(d.p.total, d.inGroup and "ffe6ebf5" or MUTED_HEX))
+        r:SetAlpha(d.inGroup and 1 or 0.7)
+        r:Show()
+    end
+    for i = #list + 1, #gvRows do gvRows[i]:Hide() end
+
+    local panelH = 23 + #list * GV_ROW + 1
+    gvPanel:SetHeight(panelH)
+    local h = GV_TOP + panelH
+    gvHint:SetShown(not any)
+    if not any then h = h + 24 end
+    groupView:SetHeight(h)
+    groupView:Show()
+    frame:SetHeight(HEAD_H + 1 + PAD + h + PAD)
+end
+
+local function Refresh()
+    UpdateSegments()
+    if db.view == "group" then
+        for _, c in ipairs(cards) do c:Hide() end
+        emptyText:Hide()
+        RefreshGroup()
+    else
+        groupView:Hide()
+        RefreshRolls()
+    end
+end
+
+SetView = function(view)
+    db.view = view
+    GameTooltip:Hide()
+    Refresh()
+end
+
+gvReset:SetScript("OnClick", function()
+    ResetTally()
+    Refresh()
+end)
+
+-- Bei einem Fenster ohne Würfe: nur in der Würfe-Ansicht automatisch schließen
+local function AutoHide()
+    if #entries == 0 and db.autoHide and db.view ~= "group" then frame:Hide() end
+end
+
 RemoveEntry = function(e)
     for i = #entries, 1, -1 do
         if entries[i] == e then table.remove(entries, i) end
     end
     GameTooltip:Hide()
     Refresh()
-    if #entries == 0 and db.autoHide then frame:Hide() end
+    AutoHide()
 end
 
 local function ApplyAppearance()
@@ -647,8 +998,12 @@ local function ResetPosition()
     frame:SetPoint("CENTER", UIParent, "CENTER", 300, 100)
 end
 
-local function ShowWindow()
-    if db.autoShow and not frame:IsShown() then frame:Show() end
+-- rolls = true: neuer Wurf, dann in die Würfe-Ansicht wechseln
+local function ShowWindow(rolls)
+    if db.autoShow then
+        if rolls then db.view = "rolls" end
+        if not frame:IsShown() then frame:Show() end
+    end
     Refresh()
 end
 
@@ -687,6 +1042,11 @@ local function HandleLootMessage(msg)
                     local p = GetPlayer(e, player)
                     if def.choice then p.choice = def.choice end
                     if roll then p.roll = roll end
+                    -- Für die Gruppenübersicht zählen (nur einmal pro Wurf)
+                    if not e.isTest and not e.counted then
+                        e.counted = true
+                        RecordWin(e.link, player, p.choice)
+                    end
                 end
             elseif def.kind == "allpassed" then
                 e.allPassed = true
@@ -705,7 +1065,7 @@ local function OnStartLootRoll(rollID)
     if not e or e.rollID then e = NewEntry(link) end
     e.rollID = rollID
     ForEachGroupMember(function(name) GetPlayer(e, name) end)
-    ShowWindow()
+    ShowWindow(true)
 end
 
 local function Prune()
@@ -719,7 +1079,7 @@ local function Prune()
     end
     if changed then
         Refresh()
-        if #entries == 0 and db.autoHide then frame:Hide() end
+        AutoHide()
     end
 end
 
@@ -757,6 +1117,7 @@ local function RunTest()
     fire("LOOT_ROLL_GREED", "Bob", link)
     fire("LOOT_ROLL_PASSED", "Carol", link)
     fire("LOOT_ROLL_ROLLED_NEED", 87, link, "Alice")
+    db.view = "rolls"
     frame:Show()
     frame:Raise()   -- vor das Einstellungsfenster holen
     Refresh()
@@ -1041,6 +1402,8 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("START_LOOT_ROLL")
 events:RegisterEvent("CHAT_MSG_LOOT")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... ~= ADDON_NAME then return end
@@ -1049,6 +1412,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
+        if db.view ~= "group" then db.view = "rolls" end
         if db.pos then
             frame:ClearAllPoints()
             frame:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
@@ -1058,10 +1422,18 @@ events:SetScript("OnEvent", function(_, event, ...)
         pcall(RegisterBlizzardOptions)
         C_Timer.NewTicker(5, Prune)
         events:UnregisterEvent("ADDON_LOADED")
+    elseif not db then
+        return   -- Events vor ADDON_LOADED ignorieren
     elseif event == "START_LOOT_ROLL" then
         OnStartLootRoll(...)
     elseif event == "CHAT_MSG_LOOT" then
         HandleLootMessage(...)
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        CheckInstance()
+        if frame:IsShown() then Refresh() end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        AddGroupToTally()
+        if frame:IsShown() and db.view == "group" then Refresh() end
     end
 end)
 
@@ -1076,6 +1448,9 @@ SlashCmdList.ROLLTALLY = function(input)
         if frame:IsShown() then frame:Hide() else frame:Show(); Refresh() end
     elseif cmd == "config" or cmd == "options" or cmd == "settings" then
         OpenOptions()
+    elseif cmd == "group" then
+        SetView("group")
+        frame:Show()
     elseif cmd == "test" then
         RunTest()
     elseif cmd == "clear" then
@@ -1083,6 +1458,6 @@ SlashCmdList.ROLLTALLY = function(input)
     elseif cmd == "reset" then
         ResetPosition()
     else
-        Print("/rt – " .. T("Fenster an/aus", "toggle window") .. ", /rt config, /rt test, /rt clear, /rt reset")
+        Print("/rt – " .. T("Fenster an/aus", "toggle window") .. ", /rt group, /rt config, /rt test, /rt clear, /rt reset")
     end
 end
