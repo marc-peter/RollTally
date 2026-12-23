@@ -22,6 +22,16 @@ Switch the window to **Group** to see how many items each member has won in the 
 
 Only won rolls of uncommon (green) quality and above are counted. Items picked up directly, master-looted or traded afterwards are not tracked.
 
+## Loot history
+
+The **Items** view lists every item won in the current dungeon or raid, newest first:
+
+- One slim line per item: who won it and the winning roll, colored by Need or Greed
+- Hover for the item tooltip and the time it was won, Shift-click to link it in chat
+- Scroll with the mouse wheel when there are more than 10 items
+
+It uses the same counting as the group overview, so it resets with it.
+
 ## Built for WoW Forever
 
 RollTally is made and tested for **World of Warcraft: Forever**. It reads the game's own loot messages, so it works with any client language, and it handles Forever's first-and-last-name characters correctly.
@@ -48,6 +58,7 @@ Click the gear icon in the window, type `/rt config`, or open **Options → AddO
 | --- | --- |
 | `/rt` | Show or hide the window |
 | `/rt group` | Open the group loot overview |
+| `/rt items` | Open the loot history |
 | `/rt config` | Open the settings |
 | `/rt test` | Show a test entry |
 | `/rt clear` | Clear the list |

@@ -51,6 +51,7 @@ local L = {
     close       = T("Schließen", "Close"),
     viewRolls   = T("Würfe", "Rolls"),
     viewGroup   = T("Gruppe", "Group"),
+    viewItems   = T("Items", "Items"),
     colPlayer   = T("Spieler", "Player"),
     colTotal    = T("Gesamt", "Total"),
     resetTally  = T("Zurücksetzen", "Reset"),
@@ -403,8 +404,10 @@ local function Segment(text, view)
     return s
 end
 
+local segItems = Segment(L.viewItems, "items")
+segItems:SetPoint("RIGHT", gear, "LEFT", -8, 0)
 local segGroup = Segment(L.viewGroup, "group")
-segGroup:SetPoint("RIGHT", gear, "LEFT", -8, 0)
+segGroup:SetPoint("RIGHT", segItems, "LEFT", 1, 0)
 local segRolls = Segment(L.viewRolls, "rolls")
 segRolls:SetPoint("RIGHT", segGroup, "LEFT", 1, 0)   -- Rahmen überlappen
 
@@ -502,9 +505,12 @@ local function ResetTally()
     AddGroupToTally()
 end
 
-local function RecordWin(link, winner, choice)
+local function RecordWin(link, winner, choice, roll)
     local q = ItemQuality(link)
     if q and q < MIN_QUALITY then return end
+    local t = EnsureTally()
+    t.history = t.history or {}   -- ältere Zählungen haben noch keine Historie
+    table.insert(t.history, { link = link, winner = winner, choice = choice, roll = roll, time = time() })
     local p = TallyPlayer(winner)
     p.total = p.total + 1
     if choice == "need" then
@@ -947,32 +953,176 @@ local function RefreshGroup()
     frame:SetHeight(HEAD_H + 1 + PAD + h + PAD)
 end
 
+---------------------------------------------------------------------------
+-- Items-Ansicht: Loothistorie der aktuellen Instanz, neueste zuerst
+---------------------------------------------------------------------------
+local ITEM_ROW     = 20
+local ITEM_VISIBLE = 10   -- mehr Zeilen per Mausrad
+local ITEM_TOP     = 20   -- Platz für Instanzname + Anzahl
+local itemOffset   = 0
+
+local itemsView = CreateFrame("Frame", nil, frame)
+itemsView:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(HEAD_H + 1 + PAD))
+itemsView:SetWidth(CARD_W)
+itemsView:Hide()
+
+local ivCount = Text(itemsView, 11, C.muted)
+ivCount:SetPoint("RIGHT", itemsView, "TOPRIGHT", -4, -7)
+
+local ivTitle = Text(itemsView, 11, C.muted)
+ivTitle:SetPoint("LEFT", itemsView, "TOPLEFT", 4, -7)
+ivTitle:SetPoint("RIGHT", ivCount, "LEFT", -8, 0)
+ivTitle:SetJustifyH("LEFT")
+ivTitle:SetWordWrap(false)
+
+local ivEmpty = Text(itemsView, 11, C.muted)
+ivEmpty:SetPoint("TOPLEFT", 4, -ITEM_TOP - 2)
+ivEmpty:SetText(L.noLoot)
+
+local ivRows = {}
+
+local function ShowItemTooltip(r)
+    local h = r.data
+    if not h then return end
+    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink(h.link)
+    GameTooltip:AddLine(" ")
+    local ch = CHOICES[h.choice]
+    local how = ch and ch.label or ""
+    if h.roll then how = how .. " " .. h.roll end
+    local cr, cg, cb = HexToRGB(ch and ch.color or MUTED_HEX)
+    GameTooltip:AddDoubleLine(aliases[h.winner] or h.winner, how, 1, 1, 1, cr, cg, cb)
+    if h.time then
+        GameTooltip:AddLine(date("%H:%M", h.time), C.muted[1], C.muted[2], C.muted[3])
+    end
+    GameTooltip:Show()
+end
+
+-- Eine Zeile pro Item: Icon, Name, Gewinner, Wurf (Farbe = Bedarf/Gier)
+local function GetItemRow(i)
+    if ivRows[i] then return ivRows[i] end
+    local r = CreateFrame("Button", nil, itemsView)
+    r:SetHeight(ITEM_ROW)
+    r:SetPoint("TOPLEFT", 0, -ITEM_TOP - (i - 1) * ITEM_ROW)
+    r:SetPoint("TOPRIGHT", 0, -ITEM_TOP - (i - 1) * ITEM_ROW)
+    r.hl = Tex(r, "HIGHLIGHT", C.accent, 0.10)
+    r.hl:SetAllPoints()
+
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(14, 14)
+    r.icon:SetPoint("LEFT", 4, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    r.roll = Text(r, 12)
+    r.roll:SetWidth(24)
+    r.roll:SetJustifyH("RIGHT")
+    r.roll:SetPoint("RIGHT", -4, 0)
+
+    r.winner = Text(r, 12, C.text)
+    r.winner:SetPoint("RIGHT", r.roll, "LEFT", -2, 0)
+    r.winner:SetJustifyH("RIGHT")
+    r.winner:SetWordWrap(false)
+
+    r.name = Text(r, 12)
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+    r.name:SetPoint("RIGHT", r.winner, "LEFT", -8, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+
+    r:SetScript("OnEnter", ShowItemTooltip)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self)
+        if self.data then HandleModifiedItemClick(self.data.link) end   -- Shift = in Chat verlinken
+    end)
+    ForwardDrag(r)
+
+    ivRows[i] = r
+    return r
+end
+
+local function RefreshItems()
+    local t = EnsureTally()
+    local hist = t.history or {}
+    local n = #hist
+    local visible = math.min(n, ITEM_VISIBLE)
+    itemOffset = math.max(0, math.min(itemOffset, n - visible))
+
+    ivTitle:SetText(t.name or "")
+    if n > visible then
+        ivCount:SetText(("%d–%d / %d"):format(itemOffset + 1, itemOffset + visible, n))
+    else
+        ivCount:SetText(n > 0 and n or "")
+    end
+
+    for i = 1, visible do
+        local h = hist[n - itemOffset - i + 1]   -- neueste zuerst
+        local r = GetItemRow(i)
+        r.data = h
+        local id = ItemID(h.link)
+        r.icon:SetTexture((id and GetIcon(id)) or 134400)
+        r.name:SetText(h.link:match("%[(.-)%]") or h.link)
+        r.name:SetTextColor(QualityColor(h.link))
+        r.winner:SetText(aliases[h.winner] or h.winner)
+        -- Ohne Wurfzahl zeigt ein Punkt die Farbe der Auswahl
+        local ch = CHOICES[h.choice]
+        r.roll:SetText(db.showRolls and h.roll or "•")
+        r.roll:SetTextColor(HexToRGB(ch and ch.color or MUTED_HEX))
+        r:Show()
+    end
+    for i = visible + 1, #ivRows do ivRows[i]:Hide() end
+
+    ivEmpty:SetShown(n == 0)
+    local h = ITEM_TOP + math.max(visible, 1) * ITEM_ROW
+    itemsView:SetHeight(h)
+    itemsView:Show()
+    frame:SetHeight(HEAD_H + 1 + PAD + h + PAD - 2)
+end
+
+itemsView:EnableMouseWheel(true)
+itemsView:SetScript("OnMouseWheel", function(_, delta)
+    itemOffset = itemOffset - delta
+    RefreshItems()
+    -- Unter dem Mauszeiger liegt jetzt ein anderes Item
+    for _, r in ipairs(ivRows) do
+        if r:IsShown() and r:IsMouseOver() then ShowItemTooltip(r) end
+    end
+end)
+
 local function Refresh()
     UpdateSegments()
-    if db.view == "group" then
+    local view = db.view
+    if view ~= "rolls" then
         for _, c in ipairs(cards) do c:Hide() end
         emptyText:Hide()
+    end
+    if view ~= "group" then groupView:Hide() end
+    if view ~= "items" then itemsView:Hide() end
+    if view == "group" then
         RefreshGroup()
+    elseif view == "items" then
+        RefreshItems()
     else
-        groupView:Hide()
         RefreshRolls()
     end
 end
 
 SetView = function(view)
     db.view = view
+    itemOffset = 0
     GameTooltip:Hide()
     Refresh()
 end
 
-gvReset:SetScript("OnClick", function()
+local function OnReset()
     ResetTally()
+    itemOffset = 0
     Refresh()
-end)
+end
+gvReset:SetScript("OnClick", OnReset)
 
 -- Bei einem Fenster ohne Würfe: nur in der Würfe-Ansicht automatisch schließen
 local function AutoHide()
-    if #entries == 0 and db.autoHide and db.view ~= "group" then frame:Hide() end
+    if #entries == 0 and db.autoHide and db.view == "rolls" then frame:Hide() end
 end
 
 RemoveEntry = function(e)
@@ -1045,7 +1195,7 @@ local function HandleLootMessage(msg)
                     -- Für die Gruppenübersicht zählen (nur einmal pro Wurf)
                     if not e.isTest and not e.counted then
                         e.counted = true
-                        RecordWin(e.link, player, p.choice)
+                        RecordWin(e.link, player, p.choice, p.roll)
                     end
                 end
             elseif def.kind == "allpassed" then
@@ -1412,7 +1562,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
-        if db.view ~= "group" then db.view = "rolls" end
+        if db.view ~= "group" and db.view ~= "items" then db.view = "rolls" end
         if db.pos then
             frame:ClearAllPoints()
             frame:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
@@ -1448,6 +1598,9 @@ SlashCmdList.ROLLTALLY = function(input)
         if frame:IsShown() then frame:Hide() else frame:Show(); Refresh() end
     elseif cmd == "config" or cmd == "options" or cmd == "settings" then
         OpenOptions()
+    elseif cmd == "items" or cmd == "loot" then
+        SetView("items")
+        frame:Show()
     elseif cmd == "group" then
         SetView("group")
         frame:Show()
@@ -1458,6 +1611,6 @@ SlashCmdList.ROLLTALLY = function(input)
     elseif cmd == "reset" then
         ResetPosition()
     else
-        Print("/rt – " .. T("Fenster an/aus", "toggle window") .. ", /rt group, /rt config, /rt test, /rt clear, /rt reset")
+        Print("/rt – " .. T("Fenster an/aus", "toggle window") .. ", /rt group, /rt items, /rt config, /rt test, /rt clear, /rt reset")
     end
 end
